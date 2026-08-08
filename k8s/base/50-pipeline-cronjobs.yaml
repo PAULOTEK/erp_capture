@@ -1,0 +1,245 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: erp-pipeline
+  namespace: erp
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: erp-exports
+  namespace: erp
+spec:
+  accessModes: ["ReadWriteMany"]
+  # Compartilhado para que gerência/diretoria busquem os arquivos por um share interno.
+  storageClassName: erp-arquivos
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: erp-capture
+  namespace: erp
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: America/Sao_Paulo
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: erp-capture
+            app.kubernetes.io/part-of: erp-pipeline
+        spec:
+          restartPolicy: Never
+          serviceAccountName: erp-pipeline
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: capture
+              image: registry.interno.local/erp/erp-capture:0.1.0
+              args: ["capture"]
+              envFrom:
+                - configMapRef:
+                    name: erp-pipeline-config
+              env:
+                - name: DB_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: erp-capture-credenciais
+                      key: DB_USER
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: erp-capture-credenciais
+                      key: DB_PASSWORD
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              volumeMounts:
+                - name: tls-ca
+                  mountPath: /etc/mariadb-tls
+                  readOnly: true
+                - name: temporario
+                  mountPath: /tmp
+          volumes:
+            - name: tls-ca
+              secret:
+                secretName: mariadb-tls-ca
+            - name: temporario
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: erp-transform
+  namespace: erp
+spec:
+  schedule: "*/15 * * * *"
+  timeZone: America/Sao_Paulo
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: erp-transform
+            app.kubernetes.io/part-of: erp-pipeline
+        spec:
+          restartPolicy: Never
+          serviceAccountName: erp-pipeline
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: transform
+              image: registry.interno.local/erp/erp-capture:0.1.0
+              args: ["transform"]
+              envFrom:
+                - configMapRef:
+                    name: erp-pipeline-config
+              env:
+                - name: DB_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: erp-transform-credenciais
+                      key: DB_USER
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: erp-transform-credenciais
+                      key: DB_PASSWORD
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+              volumeMounts:
+                - name: tls-ca
+                  mountPath: /etc/mariadb-tls
+                  readOnly: true
+                - name: temporario
+                  mountPath: /tmp
+          volumes:
+            - name: tls-ca
+              secret:
+                secretName: mariadb-tls-ca
+            - name: temporario
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: erp-export
+  namespace: erp
+spec:
+  # 06:00 para a diretoria antes do início do dia e 19:00 após o fechamento das lojas.
+  schedule: "0 6,19 * * *"
+  timeZone: America/Sao_Paulo
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 5
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: erp-export
+            app.kubernetes.io/part-of: erp-pipeline
+        spec:
+          restartPolicy: Never
+          serviceAccountName: erp-pipeline
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: export
+              image: registry.interno.local/erp/erp-capture:0.1.0
+              args: ["export", "--dias", "30"]
+              envFrom:
+                - configMapRef:
+                    name: erp-pipeline-config
+              env:
+                - name: DB_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: erp-bi-credenciais
+                      key: DB_USER
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: erp-bi-credenciais
+                      key: DB_PASSWORD
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  cpu: "1"
+                  memory: 2Gi
+              volumeMounts:
+                - name: exports
+                  mountPath: /exports
+                - name: tls-ca
+                  mountPath: /etc/mariadb-tls
+                  readOnly: true
+                - name: temporario
+                  mountPath: /tmp
+          volumes:
+            - name: exports
+              persistentVolumeClaim:
+                claimName: erp-exports
+            - name: tls-ca
+              secret:
+                secretName: mariadb-tls-ca
+            - name: temporario
+              emptyDir: {}

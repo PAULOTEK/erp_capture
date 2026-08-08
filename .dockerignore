@@ -1,0 +1,15 @@
+.git
+.github
+.venv
+__pycache__
+*.pyc
+.mypy_cache
+.pytest_cache
+.ruff_cache
+exports
+docs
+k8s
+tests
+.env
+*.xlsx
+*.csv

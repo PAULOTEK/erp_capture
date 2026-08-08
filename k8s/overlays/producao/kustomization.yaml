@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: erp
+
+resources:
+  - ../../base
+
+images:
+  - name: registry.interno.local/erp/erp-capture
+    newTag: 0.1.0
+  - name: registry.interno.local/erp/erp-app
+    newTag: 1.0.0
+
+patches:
+  - path: patch-recursos.yaml
+    target:
+      kind: StatefulSet
+      name: mariadb
+  - path: patch-replicas.yaml
+    target:
+      kind: Deployment
+      name: erp-app

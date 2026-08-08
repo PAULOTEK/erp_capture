@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  qualidade:
+    name: lint, typecheck e testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]" types-PyMySQL==1.1.0.20241103
+      - run: ruff check src tests
+      - run: ruff format --check src tests
+      - run: mypy
+      - run: pytest -q
+
+  integracao:
+    name: pipeline ponta a ponta contra MariaDB
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: integracao
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=15
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: integracao
+      EXPORT_DIR: ${{ github.workspace }}/exports
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: aplicar DDL
+        run: erp-capture migrate
+      - name: popular OLTP sintético
+        run: erp-capture seed --dias 7 --vendas-por-dia 5
+      - name: capturar para bronze
+        run: erp-capture capture
+      - name: transformar silver e gold
+        run: erp-capture transform
+      - name: exportar XLSX e CSV
+        run: erp-capture export --dias 30
+      - name: captura é idempotente (segunda passada não duplica)
+        run: |
+          erp-capture capture
+          erp-capture transform
+          erp-capture status
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relatorios
+          path: exports/**
+          if-no-files-found: error
+
+  manifests:
+    name: kustomize build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: instalar kustomize
+        run: |
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz" \
+            | tar xz -C /usr/local/bin kustomize
+      - run: kustomize build k8s/base > /dev/null
+      - run: kustomize build k8s/overlays/producao > /dev/null
+      - run: kustomize build k8s/overlays/homologacao > /dev/null
+
+  imagem:
+    name: build da imagem do pipeline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: erp-capture:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

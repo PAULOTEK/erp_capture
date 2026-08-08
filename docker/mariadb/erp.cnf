@@ -1,0 +1,26 @@
+[mariadbd]
+# Binlog em ROW: habilita o modo de captura por CDC (CAPTURE_MODE=binlog) e o PITR.
+server_id                = 1
+log_bin                  = /var/lib/mysql/binlog
+binlog_format            = ROW
+binlog_row_image         = FULL
+binlog_annotate_row_events = ON
+expire_logs_days         = 7
+max_binlog_size          = 256M
+sync_binlog              = 1
+
+character_set_server     = utf8mb4
+collation_server         = utf8mb4_unicode_ci
+default_time_zone        = '-03:00'
+
+innodb_file_per_table    = ON
+innodb_flush_log_at_trx_commit = 1
+innodb_buffer_pool_size  = 1G
+max_connections          = 300
+transaction_isolation    = READ-COMMITTED
+
+# TLS: monte os certificados e descomente em produção (ver docs/SEGURANCA_REDE.md).
+# ssl_ca                 = /etc/mysql/tls/ca.pem
+# ssl_cert               = /etc/mysql/tls/server-cert.pem
+# ssl_key                = /etc/mysql/tls/server-key.pem
+# require_secure_transport = ON
