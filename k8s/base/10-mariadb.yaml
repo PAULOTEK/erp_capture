@@ -1,0 +1,136 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mariadb
+  namespace: erp
+  labels:
+    app.kubernetes.io/name: mariadb
+spec:
+  # ClusterIP: o banco nunca é exposto fora do cluster (nem NodePort, nem LoadBalancer).
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: mariadb
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mariadb
+  namespace: erp
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mariadb
+  namespace: erp
+spec:
+  serviceName: mariadb
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mariadb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mariadb
+    spec:
+      serviceAccountName: mariadb
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mariadb
+          image: mariadb:11.4
+          args: ["--defaults-extra-file=/etc/mysql/conf.d/erp.cnf"]
+          ports:
+            - name: mysql
+              containerPort: 3306
+          env:
+            - name: MARIADB_DATABASE
+              value: erp
+            - name: MARIADB_AUTO_UPGRADE
+              value: "1"
+            - name: MARIADB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mariadb-credenciais
+                  key: MARIADB_ROOT_PASSWORD
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "1"
+              memory: 6Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+          livenessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect"]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          readinessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect", "--innodb_initialized"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - name: dados
+              mountPath: /var/lib/mysql
+            - name: config
+              mountPath: /etc/mysql/conf.d
+              readOnly: true
+            - name: tls
+              mountPath: /etc/mariadb-tls
+              readOnly: true
+            - name: executavel
+              mountPath: /run/mysqld
+            - name: temporario
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: mariadb-config
+        - name: tls
+          projected:
+            defaultMode: 0400
+            sources:
+              - secret:
+                  name: mariadb-tls
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+              - secret:
+                  name: mariadb-tls-ca
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+        - name: executavel
+          emptyDir: {}
+        - name: temporario
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: dados
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        # Ajuste para a StorageClass do cluster on-prem (ex.: local-path, ceph-rbd, nfs).
+        storageClassName: erp-dados
+        resources:
+          requests:
+            storage: 200Gi

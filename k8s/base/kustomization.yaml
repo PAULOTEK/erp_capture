@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: erp
+
+labels:
+  # includeSelectors=false: rótulo informativo, sem alterar selectors imutáveis.
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/part-of-solution: erp-capture
+
+resources:
+  - 00-namespace.yaml
+  - 05-config.yaml
+  - 10-mariadb.yaml
+  - 20-erp-app.yaml
+  - 30-ingress.yaml
+  - 40-networkpolicies.yaml
+  - 45-migrate-job.yaml
+  - 50-pipeline-cronjobs.yaml
+  - 60-backup-cronjob.yaml

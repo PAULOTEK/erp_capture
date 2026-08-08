@@ -1,0 +1,65 @@
+# Stack de desenvolvimento/homologação. Em produção use os manifests em k8s/.
+services:
+  mariadb:
+    image: mariadb:11.4
+    restart: unless-stopped
+    command: ["--defaults-extra-file=/etc/mysql/conf.d/erp.cnf"]
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?defina no .env}
+      MARIADB_DATABASE: erp
+      MARIADB_USER: ${DB_USER:-erp_capture}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?defina no .env}
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - mariadb_dados:/var/lib/mysql
+      - ./docker/mariadb/erp.cnf:/etc/mysql/conf.d/erp.cnf:ro
+    # Banco não é publicado no host: só a rede interna alcança a porta 3306.
+    expose:
+      - "3306"
+    networks:
+      - dados
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  pipeline:
+    build:
+      context: .
+    image: erp-capture:local
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      # root apenas no ambiente local, para aplicar DDL e criar as contas de serviço.
+      DB_USER: root
+      DB_PASSWORD: ${MARIADB_ROOT_PASSWORD:?defina no .env}
+      CAPTURE_MODE: ${CAPTURE_MODE:-watermark}
+      BATCH_SIZE: ${BATCH_SIZE:-5000}
+      GOLD_REPROCESS_DAYS: ${GOLD_REPROCESS_DAYS:-7}
+      EXPORT_DIR: /app/exports
+    volumes:
+      - ./exports:/app/exports
+    networks:
+      - dados
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["erp-capture"]
+    command: ["status"]
+
+networks:
+  dados:
+    driver: bridge
+    internal: false
+
+volumes:
+  mariadb_dados:
