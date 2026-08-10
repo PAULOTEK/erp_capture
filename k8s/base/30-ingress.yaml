@@ -31,3 +31,31 @@ spec:
                 name: erp-app
                 port:
                   name: http
+---
+# UI do Airflow: mesma borda TLS, restrita à rede administrativa.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: airflow
+  namespace: erp
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/whitelist-source-range: "10.20.30.0/28"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - airflow.interno.local
+      secretName: airflow-tls
+  rules:
+    - host: airflow.interno.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: airflow-webserver
+                port:
+                  name: http

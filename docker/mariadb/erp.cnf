@@ -4,6 +4,8 @@ server_id                = 1
 log_bin                  = /var/lib/mysql/binlog
 binlog_format            = ROW
 binlog_row_image         = FULL
+# FULL grava os nomes das colunas no binlog; sem isso o CDC recebe linhas sem chave.
+binlog_row_metadata      = FULL
 binlog_annotate_row_events = ON
 expire_logs_days         = 7
 max_binlog_size          = 256M

@@ -52,6 +52,9 @@ Carga histórica das camadas analíticas — a rotina normal só reagrega gold n
 `GOLD_REPROCESS_DAYS` (7) dias, então o histórico precisa de uma execução única com a janela
 aberta:
 
+Os `CronJob`s ficam suspensos (o Airflow é o agendador; ver `docs/AIRFLOW.md`), mas servem
+de molde para os jobs únicos da carga:
+
 ```bash
 kubectl -n erp create job --from=cronjob/erp-capture   carga-inicial-capture
 kubectl -n erp create job --from=cronjob/erp-transform carga-inicial-transform \
@@ -71,7 +74,7 @@ kubectl -n erp create job --from=cronjob/erp-transform carga-inicial-transform \
 | 5 | Escalar o ERP no cluster | `kubectl -n erp scale deploy/erp --replicas=3` | `--replicas=0` |
 | 6 | Apontar o DNS/VIP do ERP para o Ingress | `dig erp.empresa.local` | voltar DNS para o físico |
 | 7 | Smoke test | login, venda, estoque, pagamento, NF, relatório | passos 3/6 invertidos |
-| 8 | Ligar os CronJobs do pipeline | `kubectl -n erp patch cronjob ... suspend=false` | `suspend=true` |
+| 8 | Despausar as DAGs no Airflow | `airflow dags unpause erp_ingestao && airflow dags unpause erp_relatorios` | `airflow dags pause ...` |
 | 9 | Monitorar 2 h | erros HTTP 5xx, latência, `_execucao_log` | — |
 
 Critérios de rollback: erro funcional bloqueante, perda de dados detectada por conferência

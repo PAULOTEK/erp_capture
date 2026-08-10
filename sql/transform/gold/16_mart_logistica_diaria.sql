@@ -1,4 +1,8 @@
 -- Saída da logística por dia/loja/transportadora, com SLA de entrega.
+-- O DELETE da janela vem antes do INSERT: um grupo que deixou de existir em silver
+-- (ex.: todas as vendas do produto canceladas) precisa sair do mart, e
+-- `ON DUPLICATE KEY UPDATE` sozinho nunca remove linha.
+DELETE FROM erp_gold.mart_logistica_diaria WHERE data >= %(desde_data)s;
 INSERT INTO erp_gold.mart_logistica_diaria
   (data, loja_id, transportadora, qtd_expedicoes, qtd_entregues, qtd_no_prazo,
    qtd_devolvidas, peso_total_kg, valor_frete, media_dias_transito, pct_sla)

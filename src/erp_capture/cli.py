@@ -6,6 +6,8 @@ import argparse
 import logging
 import sys
 
+import pymysql
+
 from erp_capture.captura import executar_captura
 from erp_capture.captura_binlog import executar_captura_binlog
 from erp_capture.config import Config
@@ -130,10 +132,33 @@ def construir_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _mensagem_de_erro(cfg: Config, erro: pymysql.MySQLError) -> str:
+    """Erro de banco vira mensagem operacional (host/porta/usuário, nunca a senha)."""
+    destino = f"{cfg.host}:{cfg.porta} (usuário {cfg.usuario})"
+    codigo = erro.args[0] if erro.args else None
+    if codigo == 1045:
+        return f"acesso negado pelo MariaDB em {destino}: confira DB_USER/DB_PASSWORD"
+    if codigo == 2003:
+        return (
+            f"MariaDB indisponível em {destino}: confira DB_HOST/DB_PORT, "
+            "o serviço e as regras de firewall/NetworkPolicy"
+        )
+    if codigo == 1049:
+        return f"schema inexistente em {destino}: rode `erp-capture migrate` antes"
+    return f"falha no MariaDB em {destino}: {erro}"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = construir_parser().parse_args(argv)
     _configurar_log(args.verboso)
-    return int(args.funcao(args, Config()))
+    cfg = Config()
+    try:
+        return int(args.funcao(args, cfg))
+    except pymysql.MySQLError as erro:
+        logging.getLogger("erp_capture").error(
+            "%s", _mensagem_de_erro(cfg, erro), exc_info=args.verboso
+        )
+        return 2
 
 
 if __name__ == "__main__":

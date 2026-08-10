@@ -1,0 +1,314 @@
+# Airflow como orquestrador dos jobs de dados: scheduler + webserver.
+# As DAGs de airflow/dags/ são assadas na imagem `registry.interno.local/erp/airflow`
+# (docker/airflow/Dockerfile): entrega versionada, sem ConfigMap gigante nem git-sync
+# com egress para fora do cluster.
+# Cada tarefa vira um pod efêmero com a imagem do pipeline, herdando o rótulo
+# `app.kubernetes.io/part-of: erp-pipeline` que as NetworkPolicies usam para liberar o MariaDB.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow
+  namespace: erp
+---
+# O scheduler precisa criar/observar/apagar os pods das tarefas — e nada além disso.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-tarefas
+  namespace: erp
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/exec"]
+    verbs: ["create", "get", "list", "watch", "delete", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-tarefas
+  namespace: erp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: airflow-tarefas
+subjects:
+  - kind: ServiceAccount
+    name: airflow
+    namespace: erp
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-config
+  namespace: erp
+data:
+  # LocalExecutor + KubernetesPodOperator: a tarefa já roda em pod próprio; o
+  # KubernetesExecutor criaria um pod worker extra só para disparar outro pod.
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+  AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
+  AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+  AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
+  ERP_AIRFLOW_EXECUCAO: kubernetes
+  ERP_AIRFLOW_NAMESPACE: erp
+  ERP_AIRFLOW_IMAGEM: registry.interno.local/erp/erp-capture:0.1.0
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-metadb
+  namespace: erp
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: erp-dados
+  resources:
+    requests:
+      storage: 20Gi
+---
+# Banco de metadados do Airflow, separado do OLTP: uma falha do orquestrador não
+# pode competir por I/O nem por conexões com o ERP.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-metadb
+  namespace: erp
+spec:
+  serviceName: airflow-metadb
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: airflow-metadb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: airflow-metadb
+    spec:
+      serviceAccountName: airflow
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - name: POSTGRES_DB
+              value: airflow
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: airflow-metadb-credenciais
+                  key: usuario
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: airflow-metadb-credenciais
+                  key: senha
+          ports:
+            - name: postgres
+              containerPort: 5432
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: dados
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: dados
+          persistentVolumeClaim:
+            claimName: airflow-metadb
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-metadb
+  namespace: erp
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: airflow-metadb
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-scheduler
+  namespace: erp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: airflow-scheduler
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: airflow-scheduler
+        app.kubernetes.io/component: airflow
+    spec:
+      serviceAccountName: airflow
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 50000
+        runAsGroup: 0
+        fsGroup: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: scheduler
+          image: registry.interno.local/erp/airflow:2.10.5
+          args: ["scheduler"]
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+          env:
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  name: airflow-metadb-credenciais
+                  key: sqlalchemy_conn
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-webserver
+  namespace: erp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: airflow-webserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: airflow-webserver
+        app.kubernetes.io/component: airflow
+    spec:
+      serviceAccountName: airflow
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 50000
+        runAsGroup: 0
+        fsGroup: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: webserver
+          image: registry.interno.local/erp/airflow:2.10.5
+          args: ["webserver"]
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+          env:
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  name: airflow-metadb-credenciais
+                  key: sqlalchemy_conn
+            - name: AIRFLOW__WEBSERVER__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: airflow-webserver-credenciais
+                  key: secret_key
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-webserver
+  namespace: erp
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: airflow-webserver
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Cria/atualiza o schema de metadados antes do primeiro scheduler.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: airflow-db-migrate
+  namespace: erp
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: airflow-db-migrate
+        app.kubernetes.io/component: airflow
+    spec:
+      restartPolicy: Never
+      serviceAccountName: airflow
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 50000
+        runAsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: registry.interno.local/erp/airflow:2.10.5
+          args: ["db", "migrate"]
+          envFrom:
+            - configMapRef:
+                name: airflow-config
+          env:
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  name: airflow-metadb-credenciais
+                  key: sqlalchemy_conn
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

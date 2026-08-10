@@ -54,6 +54,20 @@ def _salvar_posicao(conexao: Any, arquivo: str, posicao: int, batch_id: str) -> 
     )
 
 
+def _exigir_metadados_de_coluna(conexao: Any) -> None:
+    """Sem `binlog_row_metadata=FULL` o binlog não carrega os nomes das colunas e o payload
+    sai sem a chave primária — melhor falhar dizendo o que ajustar no servidor."""
+    linhas = consultar(conexao, "SELECT @@binlog_row_metadata AS m, @@binlog_format AS f")
+    metadata = str(linhas[0]["m"]).upper()
+    formato = str(linhas[0]["f"]).upper()
+    if formato != "ROW" or metadata != "FULL":
+        raise RuntimeError(
+            "CAPTURE_MODE=binlog exige binlog_format=ROW e binlog_row_metadata=FULL no "
+            f"servidor (atual: format={formato}, row_metadata={metadata}). "
+            "Ajuste docker/mariadb/erp.cnf (ou o my.cnf do servidor) e reinicie o MariaDB."
+        )
+
+
 def _operacao(evento: Any) -> str:
     if isinstance(evento, WriteRowsEvent):
         return "I"
@@ -78,6 +92,7 @@ def executar_captura_binlog(
     resultado = ResultadoCaptura()
 
     with conectar(cfg) as conexao:
+        _exigir_metadados_de_coluna(conexao)
         arquivo, posicao = _posicao_salva(conexao)
         stream = BinLogStreamReader(
             connection_settings={

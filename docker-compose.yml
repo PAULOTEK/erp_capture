@@ -56,6 +56,43 @@ services:
     entrypoint: ["erp-capture"]
     command: ["status"]
 
+  # Orquestrador dos jobs de dados. Em dev roda em modo standalone (SQLite + LocalExecutor)
+  # e executa o CLI no próprio container; em produção use k8s/base/70-airflow.yaml.
+  airflow:
+    build:
+      context: .
+      dockerfile: docker/airflow/Dockerfile
+    image: erp-airflow:local
+    # Roda com o uid do host (AIRFLOW_UID) para que ./exports fique legível fora do container.
+    user: "${AIRFLOW_UID:-50000}:0"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      ERP_AIRFLOW_EXECUCAO: local
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_PASSWORD:?defina no .env}
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: ${MARIADB_ROOT_PASSWORD:?defina no .env}
+      GOLD_REPROCESS_DAYS: ${GOLD_REPROCESS_DAYS:-7}
+      EXPORT_DIR: /opt/airflow/exports
+      # Metadb fora de AIRFLOW_HOME: um volume em /opt/airflow esconderia as DAGs da imagem.
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/estado/airflow.db
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - ./exports:/opt/airflow/exports
+      - airflow_dados:/opt/airflow/estado
+    # UI apenas em localhost: nunca publique o Airflow direto na rede.
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - dados
+    command: ["standalone"]
+
 networks:
   dados:
     driver: bridge
@@ -63,3 +100,4 @@ networks:
 
 volumes:
   mariadb_dados:
+  airflow_dados:

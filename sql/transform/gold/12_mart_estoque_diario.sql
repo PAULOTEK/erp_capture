@@ -1,4 +1,8 @@
 -- Entradas e saídas de estoque por dia/loja (inclui transferências entre lojas).
+-- O DELETE da janela vem antes do INSERT: um grupo que deixou de existir em silver
+-- (ex.: todas as vendas do produto canceladas) precisa sair do mart, e
+-- `ON DUPLICATE KEY UPDATE` sozinho nunca remove linha.
+DELETE FROM erp_gold.mart_estoque_diario WHERE data >= %(desde_data)s;
 INSERT INTO erp_gold.mart_estoque_diario
   (data, loja_id, qtd_entrada, qtd_saida, qtd_transferencia, qtd_ajuste, qtd_devolucao,
    valor_entrada, valor_saida, saldo_movimento)

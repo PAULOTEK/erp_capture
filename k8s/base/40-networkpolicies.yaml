@@ -132,6 +132,72 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: 16-ingress-para-airflow-webserver
+  namespace: erp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: airflow-webserver
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: 17-airflow-metadb
+  namespace: erp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: airflow-metadb
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: airflow
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# O Airflow fala com o próprio banco de metadados e com a API do Kubernetes (para criar
+# os pods das tarefas). Não fala com o MariaDB nem com a Internet: quem lê o ERP é a tarefa.
+# Ajuste o ipBlock para o endereço real do apiserver/VIP do control plane.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: 18-egress-airflow
+  namespace: erp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: airflow
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: airflow-metadb
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 10.20.10.10/32
+      ports:
+        - protocol: TCP
+          port: 6443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: 15-metricas-observabilidade
   namespace: erp
 spec:

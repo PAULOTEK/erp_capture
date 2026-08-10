@@ -25,6 +25,7 @@ from erp_capture.db import (
     liberar_lock,
     novo_batch_id,
 )
+from erp_capture.migracao import dividir_comandos
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,15 @@ def transformar_gold(conexao: pymysql.connections.Connection, desde_data: date) 
     """Reagrega gold na janela informada (absorve correções retroativas do ERP)."""
     afetadas = 0
     for script in _scripts("gold"):
-        sql = script.read_text(encoding="utf-8")
-        linhas = executar(conexao, sql, {"desde_data": desde_data})
-        afetadas += max(linhas, 0)
-        logger.info("gold %s: %s linhas", script.name, linhas)
+        # Cada script limpa a janela antes de reinserir, então tem mais de um comando; o
+        # DELETE não entra na contagem para o total continuar significando linhas agregadas.
+        gravadas = 0
+        for comando in dividir_comandos(script.read_text(encoding="utf-8")):
+            linhas = executar(conexao, comando, {"desde_data": desde_data})
+            if not comando.upper().startswith("DELETE"):
+                gravadas += max(linhas, 0)
+        afetadas += gravadas
+        logger.info("gold %s: %s linhas", script.name, gravadas)
     conexao.commit()
     return afetadas
 

@@ -1,4 +1,8 @@
 -- Acompanhamento financeiro diário: recebimento, taxas de adquirente e conciliação.
+-- O DELETE da janela vem antes do INSERT: um grupo que deixou de existir em silver
+-- (ex.: todas as vendas do produto canceladas) precisa sair do mart, e
+-- `ON DUPLICATE KEY UPDATE` sozinho nunca remove linha.
+DELETE FROM erp_gold.mart_financeiro_diario WHERE data >= %(desde_data)s;
 INSERT INTO erp_gold.mart_financeiro_diario
   (data, loja_id, recebido_bruto, taxas, recebido_liquido, estornos, qtd_pagamentos,
    pct_conciliado)

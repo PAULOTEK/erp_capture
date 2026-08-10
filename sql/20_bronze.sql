@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS registro_bruto (
   _row_hash            CHAR(64)        NOT NULL COMMENT 'SHA-256 do payload: dedup e detecção de mudança',
   payload              LONGTEXT        NOT NULL CHECK (JSON_VALID(payload)),
   PRIMARY KEY (_id),
-  UNIQUE KEY uk_bronze_versao (_tabela, _pk, _row_hash),
+  UNIQUE KEY uk_bronze_versao (_tabela, _pk, _row_hash, _op),
   KEY ix_bronze_tabela_fonte (_tabela, _fonte_atualizado_em),
   KEY ix_bronze_ingest (_ingest_ts),
   KEY ix_bronze_batch (_batch_id)

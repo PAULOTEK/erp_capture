@@ -1,4 +1,4 @@
-from erp_capture.migracao import _comandos, arquivos_ddl
+from erp_capture.migracao import arquivos_ddl, dividir_comandos
 
 
 def test_comandos_descartam_comentarios_e_vazios():
@@ -8,12 +8,12 @@ def test_comandos_descartam_comentarios_e_vazios():
     -- outro comentário
     CREATE TABLE b (id INT);
     """
-    assert _comandos(sql) == ["CREATE TABLE a (id INT)", "CREATE TABLE b (id INT)"]
+    assert dividir_comandos(sql) == ["CREATE TABLE a (id INT)", "CREATE TABLE b (id INT)"]
 
 
 def test_ponto_e_virgula_dentro_de_literal_nao_divide_o_comando():
     sql = "CREATE TABLE a (q INT COMMENT 'sempre positiva; o sinal vem de `tipo`'); SELECT 1;"
-    comandos = _comandos(sql)
+    comandos = dividir_comandos(sql)
     assert len(comandos) == 2
     assert comandos[0].endswith("vem de `tipo`')")
     assert comandos[1] == "SELECT 1"
@@ -25,15 +25,15 @@ def test_comentarios_de_bloco_e_de_fim_de_linha_sao_removidos():
     SELECT 1; # comentário de fim de linha;
     SELECT 2; -- outro;
     """
-    assert _comandos(sql) == ["SELECT 1", "SELECT 2"]
+    assert dividir_comandos(sql) == ["SELECT 1", "SELECT 2"]
 
 
 def test_aspas_duplicadas_dentro_de_literal():
-    assert _comandos("SELECT 'a''b; c' AS x;") == ["SELECT 'a''b; c' AS x"]
+    assert dividir_comandos("SELECT 'a''b; c' AS x;") == ["SELECT 'a''b; c' AS x"]
 
 
 def test_comando_final_sem_ponto_e_virgula_e_preservado():
-    assert _comandos("SELECT 1;\nSELECT 2") == ["SELECT 1", "SELECT 2"]
+    assert dividir_comandos("SELECT 1;\nSELECT 2") == ["SELECT 1", "SELECT 2"]
 
 
 def test_ddl_em_ordem_e_sem_o_script_de_contas():

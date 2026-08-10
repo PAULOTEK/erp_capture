@@ -1,4 +1,8 @@
 -- Mix de formas de pagamento por dia/loja (fechamento de caixa e negociação de taxas).
+-- O DELETE da janela vem antes do INSERT: um grupo que deixou de existir em silver
+-- (ex.: todas as vendas do produto canceladas) precisa sair do mart, e
+-- `ON DUPLICATE KEY UPDATE` sozinho nunca remove linha.
+DELETE FROM erp_gold.mart_financeiro_formas WHERE data >= %(desde_data)s;
 INSERT INTO erp_gold.mart_financeiro_formas
   (data, loja_id, forma, valor, valor_taxa, qtd)
 SELECT

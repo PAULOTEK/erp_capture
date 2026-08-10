@@ -14,6 +14,7 @@ matriz. Nenhuma porta de banco de dados atravessa o firewall perimetral.
 | Internet | qualquer | 6443 | TCP | API do Kubernetes | **BLOQUEAR** |
 | Internet | qualquer | 10250 | TCP | kubelet | **BLOQUEAR** |
 | Internet | qualquer | 9090/3000 | TCP | Prometheus/Grafana | **BLOQUEAR** |
+| Internet | qualquer | 8080 | TCP | UI do Airflow | **BLOQUEAR** |
 
 ## 2. Matriz de portas — firewall interno (LAN -> cluster)
 
@@ -23,6 +24,7 @@ matriz. Nenhuma porta de banco de dados atravessa o firewall perimetral.
 | Estações do BI (lista fixa de IPs) | Service `mariadb-ro` | 3306 | Leitura das views `erp_bi_*` | PERMITIR (só IPs listados) |
 | Bastion (2FA) | Nós do cluster | 22 | Administração | PERMITIR |
 | Rede de administração | API do cluster | 6443 | `kubectl` | PERMITIR |
+| Rede de administração (`10.20.30.0/28`) | VIP do Ingress (`airflow.interno.local`) | 443 | UI do Airflow | PERMITIR (só esse bloco) |
 | Qualquer outra origem | 3306 | 3306 | — | **BLOQUEAR** |
 
 O acesso do BI usa a conta `bi_reader`, que só tem `SELECT` nas views `erp_bi_*` — nunca nas
@@ -36,19 +38,30 @@ tabelas OLTP.
 | `erp` (métricas) | 9100 | ClusterIP; só o Prometheus alcança |
 | `mariadb` | 3306 | ClusterIP headless; só `erp` e o pipeline alcançam |
 | `mariadb` (exporter) | 9104 | ClusterIP; só o Prometheus alcança |
-| pipeline (CronJobs) | — | Não abre porta de escuta |
+| pipeline (pods de tarefa) | — | Não abre porta de escuta |
+| `airflow-webserver` | 8080 | ClusterIP; só o Ingress restrito alcança |
+| `airflow-metadb` (PostgreSQL) | 5432 | ClusterIP; só scheduler/webserver alcançam |
 
 ## 4. NetworkPolicies (`k8s/base/40-networkpolicies.yaml`)
 
 1. `00-default-deny` no namespace `erp`: bloqueia todo ingress e egress não declarado.
-2. `erp-allow-from-ingress`: entrada em `erp:8080` apenas de pods do namespace `ingress-nginx`.
-3. `mariadb-allow-from-erp-and-pipeline`: entrada em `mariadb:3306` apenas dos pods com
+2. `01-permitir-dns`: egress UDP/TCP 53 para o `kube-dns`.
+3. `10-ingress-para-erp-app`: entrada em `erp:8080` apenas de pods do namespace `ingress-nginx`.
+4. `11-mariadb-somente-erp-e-pipeline`: entrada em `mariadb:3306` apenas dos pods com
    `app.kubernetes.io/name=erp-app` e `app.kubernetes.io/part-of=erp-pipeline`.
-4. `allow-dns`: egress UDP/TCP 53 para o `kube-dns`.
-5. `pipeline-egress-mariadb-only`: o pipeline só faz egress para `mariadb:3306` e DNS —
+5. `12-egress-erp-app-para-mariadb`: o ERP só faz egress para `mariadb:3306`, DNS e os
+   IPs/portas declarados de integrações (ex.: SEFAZ 443 para emissão de NF-e).
+6. `13-egress-pipeline-para-mariadb`: o pipeline só faz egress para `mariadb:3306` e DNS —
    sem saída para internet.
-6. `erp-egress-restricted`: o ERP só faz egress para `mariadb:3306`, DNS e os IPs/portas
-   declarados de integrações (ex.: SEFAZ 443 para emissão de NF-e).
+7. `14-bi-leitura-mariadb` e `15-metricas-observabilidade`: BI por IP e Prometheus.
+8. `16-ingress-para-airflow-webserver` / `17-airflow-metadb`: UI só do `ingress-nginx`;
+   `5432` só do scheduler/webserver.
+9. `18-egress-airflow`: o Airflow só sai para DNS, a metadb e a API do Kubernetes
+   (`10.20.10.10/32:6443` é **placeholder** — troque pelo IP do control plane). Ele não
+   alcança o MariaDB: quem acessa o banco são os pods de tarefa que ele cria.
+
+O Airflow usa `ServiceAccount airflow` com Role restrita a `pods`, `pods/log` e `pods/exec`
+no namespace `erp` — sem permissão cluster-wide e sem acesso a Secrets do ERP.
 
 O CNI precisa suportar NetworkPolicy (Calico ou Cilium). Com Flannel puro as policies são
 ignoradas silenciosamente — validar com `kubectl exec` tentando conexão negada.

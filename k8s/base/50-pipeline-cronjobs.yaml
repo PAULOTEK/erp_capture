@@ -24,6 +24,9 @@ metadata:
   name: erp-capture
   namespace: erp
 spec:
+  # Suspenso: quem agenda capture/transform/export é o Airflow (k8s/base/70-airflow.yaml).
+  # Mantido no repositório como plano B caso o orquestrador esteja indisponível.
+  suspend: true
   schedule: "*/5 * * * *"
   timeZone: America/Sao_Paulo
   concurrencyPolicy: Forbid
@@ -98,6 +101,9 @@ metadata:
   name: erp-transform
   namespace: erp
 spec:
+  # Suspenso: quem agenda capture/transform/export é o Airflow (k8s/base/70-airflow.yaml).
+  # Mantido no repositório como plano B caso o orquestrador esteja indisponível.
+  suspend: true
   schedule: "*/15 * * * *"
   timeZone: America/Sao_Paulo
   concurrencyPolicy: Forbid
@@ -171,6 +177,9 @@ metadata:
   name: erp-export
   namespace: erp
 spec:
+  # Suspenso: quem agenda capture/transform/export é o Airflow (k8s/base/70-airflow.yaml).
+  # Mantido no repositório como plano B caso o orquestrador esteja indisponível.
+  suspend: true
   # 06:00 para a diretoria antes do início do dia e 19:00 após o fechamento das lojas.
   schedule: "0 6,19 * * *"
   timeZone: America/Sao_Paulo
