@@ -32,9 +32,9 @@ MariaDB alcançável por ClusterIP sem abrir tráfego entre namespaces:
                               +----------+----------+
                                          | 3306 (somente do pipeline, usuário replicador)
         pipeline              +----------v-------------------------+
-                              | CronJob capture (bronze)           |
-                              | CronJob transform (silver -> gold) |
-                              | CronJob export (XLSX/CSV)          |
+     (pods efêmeros criados   | capture  (bronze)                  |
+      pelo Airflow)           | transform (silver -> gold)         |
+                              | export   (XLSX/CSV)                |
                               +----------+-------------------------+
                                          | 3306 (leitura das views erp_bi_*)
                                    [ BI / Marketplace ]
@@ -48,7 +48,7 @@ MariaDB alcançável por ClusterIP sem abrir tráfego entre namespaces:
 | Configuração em arquivos no disco | ConfigMap + Secret montados; nada de config dentro da imagem |
 | Uploads/anexos em disco local | PVC `erp-uploads` (RWX, NFS) montado em `/var/lib/erp/uploads` |
 | MariaDB instalado no mesmo host | StatefulSet dedicado com PVC próprio e recursos garantidos |
-| Cron do SO | `CronJob` do Kubernetes, um por rotina, com `concurrencyPolicy: Forbid` |
+| Cron do SO | DAG do Airflow (`CronJob` do Kubernetes suspenso, como fallback) |
 | Logs em `/var/log` | stdout/stderr, coletados pelo agente de log do cluster |
 | Restart manual | `livenessProbe`/`readinessProbe` + `RollingUpdate` com `maxUnavailable: 0` |
 
@@ -99,15 +99,19 @@ não deve remover linhas fisicamente em tabelas transacionais.
 
 ## 4. Orquestração
 
-Sem dependência de orquestrador externo: três `CronJob`s encadeados por horário e
-protegidos por *lock* em `erp_bronze._execucao_lock`, o que evita execução concorrente
-mesmo com atraso.
+Apache Airflow on-prem é o agendador primário (`docs/AIRFLOW.md`). Cada tarefa vira um pod
+efêmero via `KubernetesPodOperator`, então o Airflow não toca no MariaDB — quem toca é o
+pod da tarefa. Além disso as execuções são protegidas por *lock* em
+`erp_bronze._execucao_lock`, o que evita concorrência mesmo com atraso.
 
-| Job | Frequência sugerida | Ação |
+| DAG / tarefa | Frequência | Ação |
 | --- | --- | --- |
-| `erp-capture` | a cada 5 min | OLTP -> bronze |
-| `erp-transform` | a cada 15 min | bronze -> silver -> gold |
-| `erp-export` | 06:00 e 19:00 | gold -> XLSX/CSV em PVC/compartilhamento |
+| `erp_ingestao` / `capture` | a cada 15 min | OLTP -> bronze |
+| `erp_ingestao` / `transform` | após `capture` | bronze -> silver -> gold |
+| `erp_relatorios` / `export` | 06:00 e 19:00 | gold -> XLSX/CSV em PVC/compartilhamento |
+
+Os `CronJob`s equivalentes seguem versionados com `suspend: true`: são o fallback para
+indisponibilidade do Airflow.
 
 Cada execução registra linha em `erp_bronze._execucao_log` (job, início, fim, linhas lidas,
 linhas gravadas, status, erro), o que dá rastreabilidade e alimenta o painel de saúde.

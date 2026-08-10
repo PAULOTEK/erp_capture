@@ -1,4 +1,8 @@
 -- Geração de notas por dia/loja/modelo, com rejeições e tributos.
+-- O DELETE da janela vem antes do INSERT: um grupo que deixou de existir em silver
+-- (ex.: todas as vendas do produto canceladas) precisa sair do mart, e
+-- `ON DUPLICATE KEY UPDATE` sozinho nunca remove linha.
+DELETE FROM erp_gold.mart_fiscal_diario WHERE data >= %(desde_data)s;
 INSERT INTO erp_gold.mart_fiscal_diario
   (data, loja_id, modelo, qtd_notas, qtd_autorizadas, qtd_canceladas, qtd_rejeitadas,
    valor_total, valor_tributos)

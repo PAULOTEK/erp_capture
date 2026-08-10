@@ -1,4 +1,8 @@
 -- Vendas por dia/loja/canal. Recalculado para a janela a partir de %(desde_data)s.
+-- O DELETE da janela vem antes do INSERT: um grupo que deixou de existir em silver
+-- (ex.: todas as vendas do produto canceladas) precisa sair do mart, e
+-- `ON DUPLICATE KEY UPDATE` sozinho nunca remove linha.
+DELETE FROM erp_gold.mart_vendas_diarias WHERE data >= %(desde_data)s;
 INSERT INTO erp_gold.mart_vendas_diarias
   (data, loja_id, canal, qtd_vendas, qtd_itens, valor_bruto, valor_desconto, valor_liquido,
    custo_total, margem_bruta, ticket_medio, qtd_cancelada, valor_cancelado)

@@ -28,6 +28,7 @@ data:
     log_bin = /var/lib/mysql/binlog
     binlog_format = ROW
     binlog_row_image = FULL
+    binlog_row_metadata = FULL
     expire_logs_days = 7
     max_binlog_size = 512M
     sync_binlog = 1

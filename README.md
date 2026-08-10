@@ -13,7 +13,8 @@ Tudo roda on-premises: nenhum componente depende de serviço em nuvem.
 | Caminho | O que é |
 | --- | --- |
 | `docker/` | Imagens do ERP e do pipeline, `docker-compose.yml` para ambiente de testes/staging |
-| `k8s/` | Manifests de produção on-prem (namespaces, StatefulSet MariaDB, Deployment ERP, NetworkPolicies default-deny, Ingress TLS, CronJobs do pipeline) |
+| `k8s/` | Manifests de produção on-prem (namespaces, StatefulSet MariaDB, Deployment ERP, NetworkPolicies default-deny, Ingress TLS, Airflow, CronJobs de fallback) |
+| `airflow/dags/` | DAGs de orquestração dos jobs de dados (`erp_ingestao`, `erp_relatorios`) |
 | `sql/` | DDL: OLTP do ERP, camadas `erp_bronze` / `erp_silver` / `erp_gold`, views de marketplace/BI |
 | `src/erp_capture/` | Pipeline Python: captura incremental (CDC por watermark/binlog), transformações e exports |
 | `docs/` | Arquitetura, matriz de portas/firewall, runbook de migração e cutover |
@@ -49,6 +50,7 @@ make migrate                  # aplica os DDLs de sql/ na ordem
 make seed                     # dados sintéticos para validar o fluxo ponta a ponta
 make pipeline                 # bronze -> silver -> gold
 make export                   # gera XLSX/CSV em ./exports
+docker compose up -d airflow  # orquestrador em http://127.0.0.1:8080
 make down
 ```
 
@@ -69,3 +71,4 @@ Antes de aplicar, leia `docs/SEGURANCA_REDE.md` (matriz de portas liberadas no f
 - [docs/RUNBOOK_MIGRACAO.md](docs/RUNBOOK_MIGRACAO.md) — migração do servidor físico e cutover
 - [docs/MODELO_DADOS.md](docs/MODELO_DADOS.md) — dicionário das tabelas OLTP e das camadas
 - [docs/RELATORIOS.md](docs/RELATORIOS.md) — relatórios de gerência/diretoria e camada de BI
+- [docs/AIRFLOW.md](docs/AIRFLOW.md) — orquestração dos jobs de dados, DAGs, secrets e fallback

@@ -1,4 +1,9 @@
 -- Curva de produto por mês/loja: base do ranking ABC e do sortimento do marketplace.
+-- O DELETE da janela vem antes do INSERT: um grupo que deixou de existir em silver
+-- (ex.: todas as vendas do produto canceladas) precisa sair do mart, e
+-- `ON DUPLICATE KEY UPDATE` sozinho nunca remove linha.
+DELETE FROM erp_gold.mart_vendas_produto_mensal
+ WHERE ano_mes >= DATE_FORMAT(%(desde_data)s, '%%Y-%%m');
 INSERT INTO erp_gold.mart_vendas_produto_mensal
   (ano_mes, loja_id, produto_id, quantidade, valor_liquido, custo_total, margem_bruta)
 SELECT

@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 RAIZ_SQL = Path(os.getenv("SQL_DIR") or Path(__file__).resolve().parents[2] / "sql")
 
 
-def _comandos(sql: str) -> list[str]:
+def dividir_comandos(sql: str) -> list[str]:
     """Divide o arquivo em comandos.
 
     O `;` só termina um comando fora de literais, identificadores com acento grave e
@@ -98,7 +98,7 @@ def aplicar_ddl(cfg: Config | None = None) -> int:
     aplicados = 0
     with conectar(cfg) as conexao:
         for arquivo in arquivos_ddl():
-            for comando in _comandos(arquivo.read_text(encoding="utf-8")):
+            for comando in dividir_comandos(arquivo.read_text(encoding="utf-8")):
                 executar(conexao, comando)
                 aplicados += 1
             conexao.commit()

@@ -18,3 +18,4 @@ resources:
   - 45-migrate-job.yaml
   - 50-pipeline-cronjobs.yaml
   - 60-backup-cronjob.yaml
+  - 70-airflow.yaml
